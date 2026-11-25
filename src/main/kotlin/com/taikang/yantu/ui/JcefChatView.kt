@@ -36,6 +36,7 @@ class JcefChatView(private val project: Project) : Disposable {
     private val browser = JBCefBrowser()
     private val query = JBCefJSQuery.create(browser)
     private val closed = AtomicBoolean(false)
+    private val firstAuthenticatedPaint = AtomicBoolean(false)
     private val chat = ChatService.get()
     private val skills = SkillService()
     private val asdmInstaller = AsdmInstaller()
@@ -68,7 +69,7 @@ class JcefChatView(private val project: Project) : Disposable {
             val nonce = ByteArray(16).also(SecureRandom()::nextBytes).let { Base64.getEncoder().encodeToString(it) }
             val bridge = query.inject("JSON.stringify(message)")
             val theme = currentTheme()
-            val html = """<!doctype html><html lang="zh-CN" data-yantu-theme="$theme"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$nonce'; style-src 'nonce-$nonce'; connect-src 'none'; img-src data:;"><style nonce="$nonce">$css</style></head><body><div id="root"></div><script nonce="$nonce">window.yantuManagedWindows=${WindowsPlatformConfig.enabled()};window.yantuHost={postMessage:function(message){$bridge}};window.yantuHostEvent=function(data){window.dispatchEvent(new MessageEvent('message',{data:data}));};</script><script type="module" nonce="$nonce">$js</script></body></html>"""
+            val html = """<!doctype html><html lang="zh-CN" data-yantu-theme="$theme"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$nonce'; style-src 'nonce-$nonce'; connect-src 'none'; img-src data:;"><style nonce="$nonce">$css #root{position:relative;isolation:isolate;transform:translateZ(0);background:var(--sidebar-background);} #yantu-startup{position:absolute;inset:0;padding:16px;background:var(--sidebar-background);color:var(--foreground);}</style></head><body><div id="root"></div><div id="yantu-startup" role="status">正在加载研途助手…</div><script nonce="$nonce">window.yantuManagedWindows=${WindowsPlatformConfig.enabled()};window.yantuHost={postMessage:function(message){if(message.type==='ready'){document.getElementById('yantu-startup').hidden=true;}$bridge}};window.setTimeout(function(){var status=document.getElementById('yantu-startup');if(!status.hidden){status.textContent='研途助手页面加载失败，请重新打开工具窗口。';window.yantuHost.postMessage({type:'webview-load-timeout'});}},8000);window.yantuHostEvent=function(data){window.dispatchEvent(new MessageEvent('message',{data:data}));};</script><script type="module" nonce="$nonce">$js</script></body></html>"""
             SwingUtilities.invokeLater {
                 if (!closed.get()) {
                     browser.loadHTML(html)
@@ -83,7 +84,13 @@ class JcefChatView(private val project: Project) : Disposable {
         fun id(key: String) = message.get(key)?.takeIf { it.isJsonPrimitive }?.asString
             ?.takeIf { it.matches(Regex("[A-Za-z0-9._:-]{1,256}")) } ?: throw IllegalArgumentException("$key 格式无效")
         when (type) {
-            "ready", "refresh" -> chat.execute { chat.bootstrap() }
+            "ready" -> {
+                LOG.info("Yantu chat WebView initialized")
+                SwingUtilities.invokeLater { if (!closed.get()) scheduleRepaint() }
+                chat.execute { chat.bootstrap() }
+            }
+            "webview-load-timeout" -> LOG.warn("Yantu chat WebView did not initialize")
+            "refresh" -> chat.execute { chat.bootstrap() }
             "refresh-sessions" -> chat.execute { chat.refreshSessions() }
             "login" -> chat.login()
             "logout" -> chat.execute { chat.logout() }
@@ -172,7 +179,12 @@ class JcefChatView(private val project: Project) : Disposable {
     private fun deliver(event: JsonObject) {
         val payload = event.toString()
         SwingUtilities.invokeLater {
-            if (!closed.get()) browser.cefBrowser.executeJavaScript("window.yantuHostEvent($payload);", "", 0)
+            if (!closed.get()) {
+                browser.cefBrowser.executeJavaScript("window.yantuHostEvent($payload);", "", 0)
+                if (event.get("authenticated")?.asBoolean == true && firstAuthenticatedPaint.compareAndSet(false, true)) {
+                    scheduleRepaint()
+                }
+            }
         }
     }
     private fun updateTheme() {

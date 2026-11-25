@@ -41,6 +41,7 @@ class ChatService : Disposable {
     private var currentSessionKey: String? = null
     private var currentRunKey: String? = null
     private var running = false
+    private var cancelledRunKey: String? = null
     private var connection = "idle"
     private var error: String? = null
     private var sse: SseClient? = null
@@ -65,6 +66,7 @@ class ChatService : Disposable {
         updateError?.let { addProperty("updateError", it) }
         currentSessionKey?.let { addProperty("currentSessionKey", it) }
         currentRunKey?.let { addProperty("currentRunKey", it) }
+        addProperty("cancelled", currentRunKey != null && currentRunKey == cancelledRunKey)
         addProperty("running", running); addProperty("connection", connection)
         (error ?: login.message.takeIf { login.state == "错误" })?.let { addProperty("error", it) }
         addProperty("apiBaseUrl", login.apiBaseUrl)
@@ -152,7 +154,15 @@ class ChatService : Disposable {
                     }
                     publish()
                 }
-                try { platform.beginLogin("") } finally { polling.cancel(true); publish() }
+                try {
+                    platform.beginLogin("")
+                } catch (failure: Exception) {
+                    platform.reportFailure(failure)
+                    throw failure
+                } finally {
+                    polling.cancel(true)
+                    publish()
+                }
                 if (platform.snapshot().state == "已登录") bootstrap()
             }.onFailure(::fail)
         }
@@ -206,7 +216,7 @@ class ChatService : Disposable {
         val localId = "local-${System.nanoTime()}"
         synchronized(this) {
             messages.add(JsonObject().apply { addProperty("id", localId); addProperty("role", "user"); addProperty("content", content.trim()) })
-            running = true; error = null
+            running = true; cancelledRunKey = null; error = null
         }
         publish()
         try {
@@ -270,6 +280,21 @@ class ChatService : Disposable {
                     for (item in scanner.withStatus(items, scanner.scan(projectRoot))) recommendations.add(item.asJsonObject.deepCopy().apply { addProperty("runKey", runKey) })
                 }
                 "run.completed", "run.failed", "run.cancelled", "done" -> {
+                    if (type == "run.completed") {
+                        data.string("message")?.takeIf { it.isNotBlank() }?.let { answer ->
+                            val existing = messages.lastOrNull()?.asJsonObject?.takeIf {
+                                it.string("role") == "assistant" && it.string("runKey") == runKey
+                            }
+                            val target = existing ?: JsonObject().apply {
+                                addProperty("id", "assistant-$runKey")
+                                addProperty("role", "assistant")
+                                addProperty("runKey", runKey)
+                                messages.add(this)
+                            }
+                            target.addProperty("content", answer)
+                        }
+                    }
+                    if (type == "run.cancelled") cancelledRunKey = runKey
                     running = false; connection = "closed"; sse?.close(); terminal = true
                     if (type == "run.failed") error = data.string("errorMessage") ?: "运行失败"
                 }

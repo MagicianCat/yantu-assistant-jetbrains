@@ -1,10 +1,10 @@
 # 研途助手 IDEA 插件 · 2024–2026 通用验证版
 
-当前 Universal 版本 `0.6.11-universal`。复用 TkCoding 的 SolidJS 聊天页面，在 IDEA 插件 JVM 内接入平台会话、SSE、Skill 推荐/安装/更新、Wiki 下载及 ASDM 工具包一键安装。历史轮次的推荐与下载区默认收起，新发起轮次默认展开。回答中的网页链接交由系统浏览器打开。JCEF 页面跟随 IDEA 的浅色或深色外观，切换主题时同步更新。遥测后台采集 ASDM 命令并上传到 `/telemetry/command-usage-events`；上传异常日志提供抛出位置，不记录令牌或请求正文。
+当前 Universal 版本 `0.6.14-universal`。复用 TkCoding 的 SolidJS 聊天页面，在 IDEA 插件 JVM 内接入平台会话、SSE、Skill 推荐/安装/更新、Wiki 下载及 ASDM 工具包一键安装。历史轮次的推荐与下载区默认收起，新发起轮次默认展开。回答中的网页链接交由系统浏览器打开。JCEF 页面跟随 IDEA 的浅色或深色外观，切换主题时同步更新。遥测后台采集 ASDM 命令并上传到 `/telemetry/command-usage-events`；上传异常日志提供抛出位置，不记录令牌或请求正文。
 
 ## 安装与本地测试
 
-IDEA 2024.1 至 2026.2 使用 `build/distributions/yantu-assistant-jetbrains-0.6.11-universal.zip`；IDEA 2021.1 至 2023.3 使用 `legacy/build/distributions/yantu-assistant-jetbrains-legacy-0.6.11-legacy-2021-2023.zip`。在 IDEA **Settings → Plugins → Install Plugin from Disk** 安装并重启。插件运行时不需要 Node.js。新版包以 2024.1 Community SDK 和 JDK 17 编译，声明支持 build `241` 至 `262.*`；旧版包以 2021.1 Community SDK 编译为 Java 11 字节码，声明支持 build `211` 至 `233.*`。2022.3–2023.3 的运行时是 Java 17，可加载 Java 11 字节码。
+IDEA 2024.1 至 2026.2 使用 `build/distributions/yantu-assistant-jetbrains-0.6.14-universal.zip`；IDEA 2021.1 至 2023.3 使用 `legacy/build/distributions/yantu-assistant-jetbrains-legacy-0.6.14-legacy-2021-2023.zip`。在 IDEA **Settings → Plugins → Install Plugin from Disk** 安装并重启。插件运行时不需要 Node.js。新版包以 2024.1 Community SDK 和 JDK 17 编译，声明支持 build `241` 至 `262.*`；旧版包以 2021.1 Community SDK 编译为 Java 11 字节码，声明支持 build `211` 至 `233.*`。2022.3–2023.3 的运行时是 Java 17，可加载 Java 11 字节码。
 
 1. Windows 版内置平台 API `http://10.154.76.195/api/v1` 和网页地址 `http://10.154.76.195`，没有设置入口，直接点击登录并完成浏览器设备码授权。Mac 本地测试版可点击右上角 ⚙，将 API 地址设为 `http://127.0.0.1:8090/api/v1`。
 2. 新建会话并发送一条消息，检查文字流、停止按钮、历史会话切换/删除和重新打开窗口后的恢复。

@@ -8,8 +8,8 @@ plugins {
 tasks.register("verifyWebviewAssets") {
     doLast {
         val expected = mapOf(
-            "app.js" to "e6c08f734e46180e82d74c81eb8f9cf8957c5a312202fd5a3da79e168947f810",
-            "app.css" to "c264ff5785d777ecfa90debdfed178b15129eed86e2781cb1c62fbf7293bc52d",
+            "app.js" to "93b4bf4210510be98a7429491e06f03c7477f56b127afcaf82f3c07f525c927a",
+            "app.css" to "6d1388b14368741f5b07007efc40bbd62c433726e45e46151823dc4dbfbaada8",
         )
         for ((name, sha) in expected) {
             val file = layout.projectDirectory.file("src/main/resources/webview/$name").asFile

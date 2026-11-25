@@ -262,10 +262,13 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     private fun acceptTokens(data: JsonObject, fallback: String? = null) {
         accessToken = data.required("accessToken")
         val refresh = data.get("refreshToken")?.asString ?: fallback
-        if (refresh != null) PasswordSafe.instance.set(credentialKey, Credentials("refresh", refresh))
         state = "已登录"; message = "设备授权成功"
         userCode = null; verificationUri = null
         currentAttempt.set(null)
+        if (refresh != null) {
+            runCatching { PasswordSafe.instance.set(credentialKey, Credentials("refresh", refresh)) }
+                .onFailure { LOG.warn("Unable to persist IDE refresh token: ${it.javaClass.simpleName}") }
+        }
     }
     private fun fail(text: String) { state = "错误"; message = text; currentAttempt.set(null); userCode = null; verificationUri = null }
     private fun responseOrigin(response: HttpResponse<*>): String {
