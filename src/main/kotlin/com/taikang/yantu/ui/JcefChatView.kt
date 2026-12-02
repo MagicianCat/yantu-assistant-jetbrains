@@ -2,6 +2,11 @@ package com.taikang.yantu.ui
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.intellij.openapi.ui.MessageType
+import com.intellij.openapi.ui.popup.Balloon
+import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.ui.awt.RelativePoint
+import java.awt.Point
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
@@ -164,7 +169,17 @@ class JcefChatView(private val project: Project) : Disposable {
                     }
                     val count = asdmInstaller.install(PlatformApi().downloadAsdmTool(assetId), root, assetId)
                     chat.refreshProjectStatus()
-                    chat.notice("info", "ASDM 工具包已安装，生成 $count 个 CodeBuddy Command")
+                    SwingUtilities.invokeLater {
+                        if (!closed.get() && component.isShowing) {
+                            JBPopupFactory.getInstance().createHtmlTextBalloonBuilder(
+                                "ASDM 工具包已安装到当前项目的 .asdm 文件夹，生成 $count 个 CodeBuddy 命令。",
+                                MessageType.INFO, null
+                            ).setFadeoutTime(6000).createBalloon().show(
+                                RelativePoint(component, Point(24, (component.height - 56).coerceAtLeast(0))),
+                                Balloon.Position.above
+                            )
+                        }
+                    }
                 }
             }
             "retry-updates" -> chat.execute { chat.checkUpdates() }

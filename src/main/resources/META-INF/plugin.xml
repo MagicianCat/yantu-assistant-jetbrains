@@ -4,6 +4,7 @@
     <vendor>内部研发平台</vendor>
     <description><![CDATA[Yantu Assistant connects the JetBrains IDE to the internal research platform for chat, Skill management, Wiki downloads, and local agent telemetry.]]></description>
     <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="yantu-jcef.xml">com.intellij.modules.jcef</depends>
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="研途助手"
                     anchor="left"

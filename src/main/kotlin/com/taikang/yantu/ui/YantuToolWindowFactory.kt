@@ -30,16 +30,32 @@ import javax.swing.SwingUtilities
 class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
         TelemetryApplicationService.get().startOnce()
-        if (runCatching { JBCefApp.isSupported() }.getOrDefault(false)) {
-            val chat = runCatching { JcefChatView(project) }.getOrNull()
-            if (chat != null) {
-                val content = contentFactory().createContent(chat.component, null, false)
-                content.setDisposer(chat)
-                toolWindow.contentManager.addContent(content)
-                return
+        val support = runCatching { JBCefApp.isSupported() }
+        val reason = when {
+            support.isFailure -> {
+                val failure = support.exceptionOrNull()
+                LOG.warn("研途助手检查 JCEF 支持状态失败", failure)
+                "JCEF 支持检查失败（${failure?.javaClass?.simpleName}），详见 idea.log"
+            }
+            support.getOrNull() != true -> {
+                LOG.warn("研途助手：当前 IDE 环境报告 JCEF 不可用")
+                "当前 IDE 环境报告 JCEF 不可用"
+            }
+            else -> {
+                val chat = runCatching { JcefChatView(project) }.getOrElse { failure ->
+                    LOG.warn("研途助手创建 JCEF 聊天窗口失败", failure)
+                    null
+                }
+                if (chat != null) {
+                    val content = contentFactory().createContent(chat.component, null, false)
+                    content.setDisposer(chat)
+                    toolWindow.contentManager.addContent(content)
+                    return
+                }
+                "JCEF 可用，但聊天窗口创建失败，详见 idea.log"
             }
         }
-        val view = SwingStatusView()
+        val view = SwingStatusView(reason)
         val content = contentFactory().createContent(view.component, null, false)
         content.setDisposer(view)
         toolWindow.contentManager.addContent(content)
@@ -118,7 +134,7 @@ class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
         }
     }
 
-    private class SwingStatusView : StatusView {
+    private class SwingStatusView(private val jcefReason: String) : StatusView {
         private val disposed = AtomicBoolean(false)
         private val text = JTextArea("正在读取本机环境…").apply {
             isEditable = false
@@ -145,7 +161,7 @@ class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
                         IDEA：${snapshot.ideaVersion}
                         插件：${snapshot.pluginVersion}
                         Java：${snapshot.javaVersion}
-                        JCEF：完整助手需要 JCEF；当前为 Swing 诊断页
+                        JCEF：$jcefReason
                         TkCoding 日志目录：${snapshot.logsStatus}
                         TkCoding 数据目录：${snapshot.dataStatus}
                         JetBrains 数据分区：${snapshot.dataPartitions}
