@@ -21,6 +21,7 @@ import com.taikang.yantu.platform.YantuPlatformService
 import com.taikang.yantu.platform.PlatformUrlResolver
 import com.taikang.yantu.platform.WindowsPlatformConfig
 import com.taikang.yantu.skills.SkillService
+import com.taikang.yantu.skills.RulesInstaller
 import com.taikang.yantu.skills.AsdmInstaller
 import com.taikang.yantu.platform.PlatformApi
 import com.intellij.openapi.ui.Messages
@@ -45,6 +46,7 @@ class JcefChatView(private val project: Project) : Disposable {
     private val chat = ChatService.get()
     private val skills = SkillService()
     private val asdmInstaller = AsdmInstaller()
+    private val rulesInstaller = RulesInstaller()
     private val wiki = WikiService()
     private val subscription: AutoCloseable
     private val themeConnection = ApplicationManager.getApplication().messageBus.connect(this)
@@ -158,28 +160,22 @@ class JcefChatView(private val project: Project) : Disposable {
             }
             "install-asdm-tool" -> {
                 val assetId = message.get("assetId")?.asLong?.takeIf { it > 0 } ?: throw IllegalArgumentException("工具包 ID 无效")
+                chat.execute { installAsdm(assetId) { PlatformApi().downloadAsdmTool(assetId) } }
+            }
+            "use-resource-archive" -> {
+                val runKey = id("runKey")
+                val itemId = id("itemId")
+                chat.execute { useResource(runKey, itemId) }
+            }
+            "download-resource-wikis" -> {
+                val runKey = id("runKey")
+                val ids = message.get("itemIds")?.takeIf { it.isJsonArray }?.asJsonArray
+                    ?.map { it.asString }?.distinct() ?: error("缺少 Wiki 文档 ID")
+                require(ids.size in 1..20) { "文档数量无效" }
                 chat.execute {
-                    val root = project.basePath?.let(Path::of)?.takeIf { Files.isDirectory(it) }
-                        ?: throw IllegalStateException("请先打开项目，再安装 ASDM 工具包")
-                    if (Files.exists(root.resolve(".asdm")) || Files.exists(root.resolve(".codebuddy/commands"))) {
-                        val answer = java.util.concurrent.atomic.AtomicInteger(Messages.NO)
-                        SwingUtilities.invokeAndWait { answer.set(Messages.showYesNoDialog(project,
-                            "安装将替换项目中的 .asdm，并清空重建 .codebuddy/commands。是否继续？", "确认覆盖", Messages.getWarningIcon())) }
-                        if (answer.get() != Messages.YES) return@execute
-                    }
-                    val count = asdmInstaller.install(PlatformApi().downloadAsdmTool(assetId), root, assetId)
-                    chat.refreshProjectStatus()
-                    SwingUtilities.invokeLater {
-                        if (!closed.get() && component.isShowing) {
-                            JBPopupFactory.getInstance().createHtmlTextBalloonBuilder(
-                                "ASDM 工具包已安装到当前项目的 .asdm 文件夹，生成 $count 个 CodeBuddy 命令。",
-                                MessageType.INFO, null
-                            ).setFadeoutTime(6000).createBalloon().show(
-                                RelativePoint(component, Point(24, (component.height - 56).coerceAtLeast(0))),
-                                Balloon.Position.above
-                            )
-                        }
-                    }
+                    require(ids.all { chat.archiveItem(runKey, it)?.get("type")?.asString == "DOCUMENT" }) { "当前会话没有该 Wiki 文档" }
+                    val saved = wiki.save("wiki-documents.zip", true) { PlatformApi().resourceWikis(runKey, ids) }
+                    if (saved != null) showSuccess("已下载 ${ids.size} 篇 Wiki 文档")
                 }
             }
             "retry-updates" -> chat.execute { chat.checkUpdates() }
@@ -191,6 +187,71 @@ class JcefChatView(private val project: Project) : Disposable {
             else -> chat.notice("error", "该功能正在接入：$type")
         }
     }
+    private fun useResource(runKey: String, itemId: String) {
+        val item = chat.archiveItem(runKey, itemId) ?: error("当前会话没有该资源，请重新查询")
+        val download = { PlatformApi().resourceDownload(runKey, itemId) }
+        when (item.get("type").asString) {
+            "ASDM-TOOL" -> installAsdm(item.get("assetId")?.asLong, download)
+            "DOCUMENT", "CONTEXT" -> {
+                val zip = item.get("type").asString == "CONTEXT"
+                val extension = if (zip) ".zip" else ".md"
+                val title = item.get("title").asString.map { char ->
+                    if (char.code < 32 || char in setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')) '_' else char
+                }.joinToString("").trim().take(150).ifBlank { if (zip) "上下文包" else "Wiki 文档" }
+                val name = if (title.endsWith(extension, true)) title else title + extension
+                if (wiki.save(name, zip, download) != null) showSuccess(if (zip) "上下文 ZIP 已保存" else "Wiki 文档已保存")
+            }
+            "RULES" -> {
+                val projectRoot = project.basePath?.let(Path::of)?.takeIf(Files::isDirectory)
+                val options = if (projectRoot == null) arrayOf("全局", "取消") else arrayOf("项目", "全局", "取消")
+                var choice = -1
+                SwingUtilities.invokeAndWait {
+                    choice = Messages.showDialog(project, "选择安装到项目的 .codebuddy/rules 或全局的 ~/.codebuddy/rules。",
+                        "选择规约安装位置", options, 0, Messages.getQuestionIcon())
+                }
+                val scope = options.getOrNull(choice)
+                val root = when (scope) {
+                    "项目" -> projectRoot ?: return
+                    "全局" -> Path.of(System.getProperty("user.home"))
+                    else -> return
+                }
+                val count = rulesInstaller.install(download(), root) { names ->
+                    confirm("目标位置已有 ${names.size} 个同名规约文件（${names.take(5).joinToString("、")}），是否覆盖？")
+                }
+                if (count != null) showSuccess("已安装 ${count} 个规约文件到${scope}的 .codebuddy/rules 文件夹")
+            }
+        }
+    }
+
+    private fun installAsdm(assetId: Long?, download: () -> ByteArray) {
+        val root = project.basePath?.let(Path::of)?.takeIf(Files::isDirectory)
+            ?: error("请先打开项目，再安装 ASDM 工具包")
+        if ((Files.exists(root.resolve(".asdm")) || Files.exists(root.resolve(".codebuddy/commands"))) &&
+            !confirm("安装将替换项目中的 .asdm，并清空重建 .codebuddy/commands。是否继续？")) return
+        val count = asdmInstaller.install(download(), root, assetId)
+        chat.refreshProjectStatus()
+        showSuccess("ASDM 工具包已安装到当前项目的 .asdm 文件夹，生成 $count 个 CodeBuddy 命令。")
+    }
+
+    private fun confirm(message: String): Boolean {
+        var answer = Messages.NO
+        SwingUtilities.invokeAndWait {
+            answer = Messages.showYesNoDialog(project, message, "确认覆盖", Messages.getWarningIcon())
+        }
+        return answer == Messages.YES
+    }
+
+    private fun showSuccess(message: String) {
+        SwingUtilities.invokeLater {
+            if (!closed.get() && component.isShowing) {
+                JBPopupFactory.getInstance().createHtmlTextBalloonBuilder(message, MessageType.INFO, null)
+                    .setFadeoutTime(6000).createBalloon().show(
+                        RelativePoint(component, Point(24, (component.height - 56).coerceAtLeast(0))), Balloon.Position.above
+                    )
+            }
+        }
+    }
+
     private fun deliver(event: JsonObject) {
         val payload = event.toString()
         SwingUtilities.invokeLater {

@@ -13,8 +13,8 @@ import java.util.UUID
 
 /** Installs one platform ASDM archive in the current project. */
 class AsdmInstaller {
-    fun install(archive: ByteArray, projectRoot: Path, assetId: Long): Int {
-        require(assetId > 0 && Files.isDirectory(projectRoot) && !Files.isSymbolicLink(projectRoot)) { "项目目录无效" }
+    fun install(archive: ByteArray, projectRoot: Path, assetId: Long?): Int {
+        require((assetId == null || assetId > 0) && Files.isDirectory(projectRoot) && !Files.isSymbolicLink(projectRoot)) { "项目目录无效" }
         val entries = SafeZip.read(archive)
         val roots = entries.mapNotNull { entry ->
             val parts = entry.name.trimEnd('/').split('/')
@@ -67,7 +67,7 @@ class AsdmInstaller {
                 Files.createDirectories(destination.parent)
                 Files.write(destination, entry.bytes, StandardOpenOption.CREATE_NEW)
             }
-            Files.writeString(stage.resolve(".yantu-platform-asdm.json"), JsonObject().apply {
+            if (assetId != null) Files.writeString(stage.resolve(".yantu-platform-asdm.json"), JsonObject().apply {
                 addProperty("assetId", assetId); addProperty("installedAt", Instant.now().toString())
             }.toString() + "\n", StandardOpenOption.CREATE_NEW)
             Files.createDirectories(codebuddyRoot)

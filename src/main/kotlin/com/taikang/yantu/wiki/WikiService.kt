@@ -21,16 +21,21 @@ class WikiService(private val api: PlatformApi? = null) {
     fun download(rawIds: List<Long>): Path? {
         val ids = normalizeIds(rawIds)
         val name = if (ids.size == 1) "wiki-${ids.single()}.md" else "wiki-documents.zip"
+        return save(name, ids.size > 1) { platformApi.downloadWiki(ids) }
+    }
+    fun save(name: String, zip: Boolean, download: () -> ByteArray): Path? {
         val selected = AtomicReference<Path?>()
         SwingUtilities.invokeAndWait {
             val chooser = JFileChooser(Path.of(System.getProperty("user.home")).toFile())
             chooser.selectedFile = Path.of(System.getProperty("user.home"), name).toFile()
             if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION)
-                selected.set(chooser.selectedFile.toPath())
+                if (!Files.exists(chooser.selectedFile.toPath()) ||
+                    javax.swing.JOptionPane.showConfirmDialog(chooser, "覆盖选中的文件？", "确认覆盖",
+                        javax.swing.JOptionPane.YES_NO_OPTION) == javax.swing.JOptionPane.YES_OPTION)
+                    selected.set(chooser.selectedFile.toPath())
         }
         val target = selected.get() ?: return null
-        val bytes = platformApi.downloadWiki(ids)
-        writeDownload(target, bytes, ids.size > 1)
+        writeDownload(target, download(), zip)
         return target
     }
     companion object {

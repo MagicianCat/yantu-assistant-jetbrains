@@ -9,10 +9,10 @@ object AsdmInstallerFixture {
     @JvmStatic fun main(args: Array<String>) {
         val project = Files.createTempDirectory("yantu-asdm-fixture-")
         try {
-            fun zip(vararg entries: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { output ->
+            fun zip(vararg entries: Pair<String, String>, prefix: String = "package/.asdm/toolsets/"): ByteArray = ByteArrayOutputStream().also { output ->
                 ZipOutputStream(output).use { stream ->
                     for ((name, content) in entries) {
-                        stream.putNextEntry(ZipEntry("package/.asdm/toolsets/$name"))
+                        stream.putNextEntry(ZipEntry("$prefix$name"))
                         stream.write(content.toByteArray()); stream.closeEntry()
                     }
                 }
@@ -47,6 +47,18 @@ object AsdmInstallerFixture {
                 "@.asdm/toolsets/code-dev/actions/prd-code.md")
             check(runCatching { installer.install(zip("code-dev/actions/prd-code.md" to "third"), project, 0) }.isFailure)
             check(Files.readString(project.resolve(".asdm/toolsets/code-dev/actions/prd-code.md")) == "second")
+            val rules = RulesInstaller()
+            val ruleZip = zip("rules/review.mdc" to "review", "skills/demo/SKILL.md" to "skip", prefix = "package/")
+            val rulesDir = project.resolve(".codebuddy/rules")
+            Files.createDirectories(rulesDir)
+            Files.writeString(rulesDir.resolve("local.mdc"), "local")
+            check(rules.install(ruleZip, project) { error("unexpected collision") } == 1)
+            check(rules.install(ruleZip, project) { check(it == listOf("review.mdc")); false } == null)
+            check(Files.readString(rulesDir.resolve("review.mdc")) == "review")
+            check(Files.readString(rulesDir.resolve("local.mdc")) == "local")
+            check(!Files.exists(rulesDir.resolve("skills")))
+            check(installer.install(zip("code-dev/actions/prd-code.md" to "structured"), project, null) == 1)
+            check(!Files.exists(project.resolve(".asdm/.yantu-platform-asdm.json")))
         } finally {
             Files.walk(project).sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)
         }

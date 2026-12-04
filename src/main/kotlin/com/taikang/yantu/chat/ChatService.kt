@@ -98,6 +98,13 @@ class ChatService : Disposable {
         if (row.string("runKey") != runKey || row.string("status") !in setOf("missing", "update")) return@mapNotNull null
         row.string("skillKey")
     }.distinct()
+    @Synchronized fun archiveItem(runKey: String, itemId: String): JsonObject? =
+        messages.asSequence().map { it.asJsonObject }
+            .filter { it.string("role") == "assistant" && it.string("runKey") == runKey }
+            .flatMap { it.get("archiveResources")?.takeIf { row -> row.isJsonArray }?.asJsonArray?.asSequence() ?: emptySequence() }
+            .mapNotNull { it.takeIf { row -> row.isJsonObject }?.asJsonObject }
+            .firstOrNull { it.string("itemId") == itemId }?.deepCopy()
+
     fun refreshSkillStatus() {
         synchronized(this) { recommendations = scanner.withStatus(recommendations, scanner.scan(projectRoot)) }
         publish()
@@ -281,7 +288,9 @@ class ChatService : Disposable {
                 }
                 "run.completed", "run.failed", "run.cancelled", "done" -> {
                     if (type == "run.completed") {
-                        data.string("message")?.takeIf { it.isNotBlank() }?.let { answer ->
+                        val answer = data.string("message")?.takeIf { it.isNotBlank() }
+                        val archives = PlatformApi.archiveItems(data)
+                        if (answer != null || archives?.size()?.let { it > 0 } == true) {
                             val existing = messages.lastOrNull()?.asJsonObject?.takeIf {
                                 it.string("role") == "assistant" && it.string("runKey") == runKey
                             }
@@ -291,7 +300,8 @@ class ChatService : Disposable {
                                 addProperty("runKey", runKey)
                                 messages.add(this)
                             }
-                            target.addProperty("content", answer)
+                            if (answer != null || !target.has("content")) target.addProperty("content", answer ?: "")
+                            archives?.let { target.add("archiveResources", it) }
                         }
                     }
                     if (type == "run.cancelled") cancelledRunKey = runKey

@@ -86,6 +86,13 @@ class PlatformApi(private val transport: YantuPlatformService = YantuPlatformSer
     else transport.authorizedBytes("POST", "/wiki/documents:download", JsonObject().apply {
         add("documentIds", JsonArray().also { a -> ids.forEach(a::add) })
     })
+    fun resourceDownload(runKey: String, itemId: String): ByteArray =
+        transport.authorizedBytes("GET", "/agent/runs/${segment(runKey)}/resource-downloads/${segment(itemId)}")
+
+    fun resourceWikis(runKey: String, ids: List<String>): ByteArray =
+        transport.authorizedBytes("POST", "/agent/runs/${segment(runKey)}/wiki-downloads",
+            JsonObject().apply { add("itemIds", JsonArray().apply { ids.forEach { add(it) } }) })
+
     private fun context(osType: String) = JsonObject().apply { addProperty("platform", "CODEBUDDY"); addProperty("osType", osType) }
     private fun segment(value: String): String {
         require(value.matches(Regex("[A-Za-z0-9._:-]{1,256}"))) { "标识格式无效" }
@@ -101,6 +108,7 @@ class PlatformApi(private val transport: YantuPlatformService = YantuPlatformSer
             addProperty("id", id); addProperty("role", role); addProperty("content", content)
             row.string("runKey")?.let { addProperty("runKey", it) }
             row.string("createdAt")?.let { addProperty("createdAt", it) }
+            if (role == "assistant") archiveItems(row)?.let { add("archiveResources", it) }
         }
     }
     private fun array(row: JsonObject?, vararg keys: String): JsonArray {
@@ -110,6 +118,27 @@ class PlatformApi(private val transport: YantuPlatformService = YantuPlatformSer
     private fun JsonElement.obj(): JsonObject? = if (isJsonObject) asJsonObject else null
     private fun JsonObject.string(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asString }.getOrNull() }
     companion object {
+        fun archiveItems(payload: JsonObject): JsonArray? =
+            payload.get("resourceDelivery")?.takeIf { it.isJsonObject }?.asJsonObject
+                ?.get("items")?.takeIf { it.isJsonArray }?.asJsonArray?.let { items ->
+                    JsonArray().apply {
+                        for (entry in items) {
+                            val row = entry.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                            val type = row.get("type")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                            if (type !in setOf("RULES", "CONTEXT", "DOCUMENT", "ASDM-TOOL")) continue
+                            val id = row.get("itemId")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                            val title = row.get("title")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                            if (id == null || runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false).not()
+                                || title.isNullOrBlank()) continue
+                            add(JsonObject().apply {
+                                addProperty("itemId", id); addProperty("title", title); addProperty("type", type)
+                                row.get("assetId")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                                    ?.asString?.toLongOrNull()?.takeIf { it in 1..9007199254740991L }?.let { addProperty("assetId", it) }
+                            })
+                        }
+                    }
+                }
+
         fun normalizeSessions(raw: JsonArray): JsonArray = JsonArray().also { out ->
             raw.forEach { row -> if (row.isJsonObject) out.add(normalizeSession(row.asJsonObject)) }
         }

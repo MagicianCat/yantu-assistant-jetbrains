@@ -8,7 +8,7 @@ plugins {
 tasks.register("verifyWebviewAssets") {
     doLast {
         val expected = mapOf(
-            "app.js" to "93b4bf4210510be98a7429491e06f03c7477f56b127afcaf82f3c07f525c927a",
+            "app.js" to "2b9a4ec1bdaa3a4f586826dea868132f71a4b290cb5e7e98af19f1ebad0fb242",
             "app.css" to "6d1388b14368741f5b07007efc40bbd62c433726e45e46151823dc4dbfbaada8",
         )
         for ((name, sha) in expected) {
