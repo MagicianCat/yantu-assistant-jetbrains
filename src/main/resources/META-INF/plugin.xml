@@ -1,12 +1,12 @@
 <idea-plugin>
     <id>com.taikang.yantu.assistant.jetbrains</id>
-    <name>Yantu Assistant</name>
+    <name>研枢·研发助手</name>
     <vendor>内部研发平台</vendor>
     <description><![CDATA[Yantu Assistant connects the JetBrains IDE to the internal research platform for chat, Skill management, Wiki downloads, and local agent telemetry.]]></description>
     <depends>com.intellij.modules.platform</depends>
     <depends optional="true" config-file="yantu-jcef.xml">com.intellij.modules.jcef</depends>
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow id="研途助手"
+        <toolWindow id="研枢·研发助手"
                     anchor="left"
                     icon="/icons/yantu.svg"
                     factoryClass="com.taikang.yantu.ui.YantuToolWindowFactory"/>

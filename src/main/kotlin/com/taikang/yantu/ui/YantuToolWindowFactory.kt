@@ -34,16 +34,16 @@ class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
         val reason = when {
             support.isFailure -> {
                 val failure = support.exceptionOrNull()
-                LOG.warn("研途助手检查 JCEF 支持状态失败", failure)
+                LOG.warn("研枢·研发助手检查 JCEF 支持状态失败", failure)
                 "JCEF 支持检查失败（${failure?.javaClass?.simpleName}），详见 idea.log"
             }
             support.getOrNull() != true -> {
-                LOG.warn("研途助手：当前 IDE 环境报告 JCEF 不可用")
+                LOG.warn("研枢·研发助手：当前 IDE 环境报告 JCEF 不可用")
                 "当前 IDE 环境报告 JCEF 不可用"
             }
             else -> {
                 val chat = runCatching { JcefChatView(project) }.getOrElse { failure ->
-                    LOG.warn("研途助手创建 JCEF 聊天窗口失败", failure)
+                    LOG.warn("研枢·研发助手创建 JCEF 聊天窗口失败", failure)
                     null
                 }
                 if (chat != null) {
@@ -120,7 +120,7 @@ class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
             ApplicationManager.getApplication().executeOnPooledThread {
                 val snapshot = runCatching { EnvironmentSnapshotReader.read(jcefActive) }
                     .getOrElse { error ->
-                        LOG.warn("研途助手环境诊断失败", error)
+                        LOG.warn("研枢·研发助手环境诊断失败", error)
                         return@executeOnPooledThread
                     }
                 SwingUtilities.invokeLater { if (!disposed.get()) deliver(snapshot) }
@@ -151,12 +151,12 @@ class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
             ApplicationManager.getApplication().executeOnPooledThread {
                 val snapshot = runCatching { EnvironmentSnapshotReader.read(false) }
                     .getOrElse { error ->
-                        LOG.warn("研途助手环境诊断失败", error)
+                        LOG.warn("研枢·研发助手环境诊断失败", error)
                         return@executeOnPooledThread
                     }
                 SwingUtilities.invokeLater {
                     if (!disposed.get()) text.text = """
-                        研途助手 · 功能受限（仅诊断）
+                        研枢·研发助手 · 功能受限（仅诊断）
 
                         IDEA：${snapshot.ideaVersion}
                         插件：${snapshot.pluginVersion}
