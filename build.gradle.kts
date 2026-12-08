@@ -43,7 +43,7 @@ intellijPlatform {
     pluginConfiguration {
         ideaVersion {
             sinceBuild = providers.gradleProperty("targetSinceBuild").orElse("241").get()
-            untilBuild = providers.gradleProperty("targetUntilBuild").orElse("262.*").get()
+            untilBuild = providers.gradleProperty("targetUntilBuild").orElse("263.*").get()
         }
     }
     pluginVerification {
