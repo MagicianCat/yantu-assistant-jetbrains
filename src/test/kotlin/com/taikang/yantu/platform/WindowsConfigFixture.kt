@@ -7,8 +7,10 @@ object WindowsConfigFixture {
             System.setProperty("os.name", "Windows 11")
             check(WindowsPlatformConfig.enabled())
             val settings = YantuPlatformService.Settings()
-            check(settings.apiBaseUrl == "http://10.154.76.195/api/v1")
-            check(settings.webBaseUrl == "http://10.154.76.195")
+            check(WindowsPlatformConfig.selected(settings.environment)?.apiBaseUrl ==
+                "https://yanshu.tkpension.internal/api/v1")
+            check(WindowsPlatformConfig.selected("test")?.apiBaseUrl == "http://10.154.76.195/api/v1")
+            check(WindowsPlatformConfig.selected("custom") == null)
         } finally { System.setProperty("os.name", original) }
     }
 }

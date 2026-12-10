@@ -30,8 +30,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 @State(name = "YantuAssistantPlatform", storages = [Storage("yantu-assistant-platform.xml")])
 class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Settings> {
     class Settings {
-        var apiBaseUrl: String = if (WindowsPlatformConfig.enabled()) WindowsPlatformConfig.API_BASE_URL else ""
-        var webBaseUrl: String = if (WindowsPlatformConfig.enabled()) WindowsPlatformConfig.WEB_BASE_URL else ""
+        var apiBaseUrl: String = ""
+        var webBaseUrl: String = ""
+        var environment: String = WindowsPlatformConfig.Environment.PRODUCTION.id
     }
     data class Snapshot(val apiBaseUrl: String, val webBaseUrl: String, val state: String, val userCode: String?, val verificationUri: String?, val message: String)
     private data class Attempt(val deviceCode: String, val verifier: String, val expiresAt: Instant, val pollSeconds: Long, val uri: URI)
@@ -39,7 +40,17 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     private val random = SecureRandom()
     private val currentAttempt = AtomicReference<Attempt?>()
     private val restoreAttempted = AtomicBoolean(false)
-    private val credentialKey = CredentialAttributes("com.taikang.yantu.assistant.jetbrains.refreshToken")
+    val environment: WindowsPlatformConfig.Environment? by lazy {
+        if (WindowsPlatformConfig.enabled()) {
+            WindowsPlatformConfig.selected(settings.environment) ?: WindowsPlatformConfig.Environment.PRODUCTION
+        } else null
+    }
+    private val credentialKey: CredentialAttributes
+        get() = CredentialAttributes(if (environment == WindowsPlatformConfig.Environment.PRODUCTION)
+            "com.taikang.yantu.assistant.jetbrains.production.refreshToken"
+        else "com.taikang.yantu.assistant.jetbrains.refreshToken")
+    private val apiBaseUrl: String get() = environment?.apiBaseUrl ?: settings.apiBaseUrl
+    private val webBaseUrl: String get() = environment?.webBaseUrl ?: settings.webBaseUrl
     @Volatile private var settings = Settings()
     @Volatile private var state = "未登录"
     @Volatile private var message = if (WindowsPlatformConfig.enabled()) "平台地址已内置，可以开始登录" else "请先配置平台 API 地址"
@@ -48,17 +59,14 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     @Volatile private var accessToken: String? = null
 
     override fun getState(): Settings = settings
-    override fun loadState(state: Settings) {
-        if (WindowsPlatformConfig.enabled()) {
-            if (state.apiBaseUrl.isNotBlank() && state.apiBaseUrl != WindowsPlatformConfig.API_BASE_URL)
-                PasswordSafe.instance.set(credentialKey, null)
-            state.apiBaseUrl = WindowsPlatformConfig.API_BASE_URL
-            state.webBaseUrl = WindowsPlatformConfig.WEB_BASE_URL
-            message = "平台地址已内置，可以开始登录"
-        }
-        settings = state
+    override fun loadState(state: Settings) { settings = state }
+
+    fun selectEnvironmentForRestart(selected: WindowsPlatformConfig.Environment) {
+        require(environment != null) { "当前平台使用自定义地址" }
+        settings.environment = selected.id
     }
-    fun snapshot(): Snapshot = Snapshot(settings.apiBaseUrl, settings.webBaseUrl, state, userCode, verificationUri, message)
+
+    fun snapshot(): Snapshot = Snapshot(apiBaseUrl, webBaseUrl, state, userCode, verificationUri, message)
 
     fun configureWeb(raw: String) {
         require(!WindowsPlatformConfig.enabled()) { "Windows 版平台地址不可修改" }
@@ -83,9 +91,9 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     }
 
     fun beginLogin(rawApiBaseUrl: String) {
-        val address = rawApiBaseUrl.trim().ifBlank { settings.apiBaseUrl }
+        val address = rawApiBaseUrl.trim().ifBlank { apiBaseUrl }
         require(address.isNotBlank()) { "请先输入平台 API 地址" }
-        if (address != settings.apiBaseUrl) configure(address)
+        if (address != apiBaseUrl) configure(address)
         if (currentAttempt.get() != null) throw IllegalStateException("已有授权正在等待，请稍后重试")
         val verifierBytes = ByteArray(48).also(random::nextBytes)
         val verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(verifierBytes)
@@ -125,7 +133,7 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     }
 
     fun restoreOnceInBackground() {
-        if (!restoreAttempted.compareAndSet(false, true) || settings.apiBaseUrl.isBlank()) return
+        if (!restoreAttempted.compareAndSet(false, true) || apiBaseUrl.isBlank()) return
         ApplicationManager.getApplication().executeOnPooledThread { runCatching { restore() }.onFailure(::reportFailure) }
     }
 
@@ -140,7 +148,7 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     }
 
     fun testConnection(rawApiBaseUrl: String) {
-        val address = rawApiBaseUrl.trim().ifBlank { settings.apiBaseUrl }
+        val address = rawApiBaseUrl.trim().ifBlank { apiBaseUrl }
         require(address.isNotBlank()) { "请先输入平台 API 地址" }
         val base = validateBase(address).toString().trimEnd('/')
         val uri = URI.create("$base/auth/me")
@@ -198,7 +206,7 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
     }
 
     private fun postWithToken(path: String, body: JsonObject, token: String, idempotencyKey: String?): HttpResponse<String> =
-        client.send(TelemetryRequestFactory.post(settings.apiBaseUrl, path, body, token, idempotencyKey),
+        client.send(TelemetryRequestFactory.post(apiBaseUrl, path, body, token, idempotencyKey),
             HttpResponse.BodyHandlers.ofString())
 
     /** Authorized platform calls for chat, Skill and Wiki; credentials never enter JCEF. */
@@ -284,7 +292,7 @@ class YantuPlatformService : PersistentStateComponent<YantuPlatformService.Setti
             .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build()
         return client.send(request, HttpResponse.BodyHandlers.ofString())
     }
-    private fun url(path: String) = URI.create(settings.apiBaseUrl.trimEnd('/') + path)
+    private fun url(path: String) = URI.create(apiBaseUrl.trimEnd('/') + path)
     private fun parseObject(raw: String): JsonObject = JsonParser.parseString(raw).asJsonObject
     private fun JsonObject.required(key: String): String = get(key)?.asString?.takeIf { it.isNotBlank() }
         ?: throw IllegalStateException("平台响应缺少 $key")

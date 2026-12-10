@@ -2,7 +2,11 @@ package com.taikang.yantu.ui
 
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.project.DumbAwareAction
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.DumbAware
@@ -16,6 +20,7 @@ import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefJSQuery
 import com.taikang.yantu.diagnostics.EnvironmentSnapshot
 import com.taikang.yantu.diagnostics.EnvironmentSnapshotReader
+import com.taikang.yantu.platform.WindowsPlatformConfig
 import com.taikang.yantu.platform.YantuPlatformService
 import com.taikang.yantu.telemetry.TelemetryApplicationService
 import java.awt.BorderLayout
@@ -29,6 +34,11 @@ import javax.swing.SwingUtilities
 
 class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        if (WindowsPlatformConfig.enabled()) {
+            toolWindow.setTitleActions(listOf(object : DumbAwareAction("平台设置", "切换研枢服务环境", AllIcons.General.Settings) {
+                override fun actionPerformed(event: AnActionEvent) = chooseEnvironment(project)
+            }))
+        }
         TelemetryApplicationService.get().startOnce()
         val support = runCatching { JBCefApp.isSupported() }
         val reason = when {
@@ -60,6 +70,25 @@ class YantuToolWindowFactory : ToolWindowFactory, DumbAware {
         content.setDisposer(view)
         toolWindow.contentManager.addContent(content)
         view.refresh()
+    }
+
+    private fun chooseEnvironment(project: Project) {
+        val service = YantuPlatformService.get()
+        val current = service.environment ?: return
+        val environments = WindowsPlatformConfig.Environment.values()
+        val options = environments.map {
+            if (it == current) "${it.label}（当前）" else it.label
+        } + "取消"
+        val choice = Messages.showDialog(
+            project, "切换环境需要重启 IDE。", "研枢平台设置",
+            options.toTypedArray(), current.ordinal, Messages.getQuestionIcon()
+        )
+        val selected = environments.getOrNull(choice) ?: return
+        if (selected == current) return
+        service.selectEnvironmentForRestart(selected)
+        val application = ApplicationManager.getApplication()
+        application.saveSettings()
+        application.restart()
     }
 
     private interface StatusView : Disposable {

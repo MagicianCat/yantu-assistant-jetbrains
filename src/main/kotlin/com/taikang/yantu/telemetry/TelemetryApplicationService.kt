@@ -5,6 +5,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.ProjectManager
+import com.taikang.yantu.platform.WindowsPlatformConfig
 import com.taikang.yantu.platform.YantuPlatformService
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -35,6 +36,7 @@ class TelemetryApplicationService : Disposable {
     private var channel: FileChannel? = null
     private var lock: FileLock? = null
     private var outbox: DurableOutbox? = null
+    private var productionStartedAt: Instant? = null
     private val diagnosticsSeen = mutableSetOf<String>()
     @Volatile private var mode = "未启动"
     @Volatile private var lastError = ""
@@ -54,10 +56,13 @@ class TelemetryApplicationService : Disposable {
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE)
                 lock = runCatching { channel?.tryLock() }.getOrNull()
                 if (lock == null) { mode = "其它 IDEA 实例正在采集，本实例只读"; return@execute }
-                outbox = DurableOutbox(stateRoot)
+                val platform = YantuPlatformService.get()
+                val production = platform.environment == WindowsPlatformConfig.Environment.PRODUCTION
+                if (production) productionStartedAt = Instant.now()
+                outbox = DurableOutbox(if (production) stateRoot.resolve("production") else stateRoot)
                 pending = outbox!!.stats().first
                 mode = "后台采集运行中"
-                YantuPlatformService.get().restoreOnceInBackground()
+                platform.restoreOnceInBackground()
                 scheduler.scheduleWithFixedDelay({ safePoll() }, 0, 5, TimeUnit.SECONDS)
             } catch (error: Exception) {
                 mode = "采集启动失败"
@@ -102,7 +107,7 @@ class TelemetryApplicationService : Disposable {
                 openWorkspaces.singleOrNull { WorkspaceHash.matches(it, turn.workspaceHash) } else null
             val resolvedTurn = if (matchedWorkspace != null) turn.copy(workspacePath = matchedWorkspace) else turn
             val mapped = mapper.structured(resolvedTurn, log) ?: continue
-            if (mapped.generationId in duplicateIds) continue
+            if (mapped.generationId in duplicateIds || beforeProductionStart(mapped)) continue
             observed.add(mapped.generationId)
             store.upsertGeneration(mapped.generationId, mapped.payload, mapped.quality)
             for (skill in mapped.skills) store.enqueueSkill(skill.get("eventId").asString, skill)
@@ -115,7 +120,7 @@ class TelemetryApplicationService : Disposable {
         for (turn in logs.turns.values) {
             if ((turn.conversationId to turn.requestId) in structuredKeys) continue
             val mapped = mapper.logOnly(turn) ?: continue
-            if (mapped.generationId !in observed && mapped.generationId !in duplicateIds)
+            if (mapped.generationId !in observed && mapped.generationId !in duplicateIds && !beforeProductionStart(mapped))
                 store.upsertGeneration(mapped.generationId, mapped.payload, mapped.quality)
         }
         collected = structured.turns.size
@@ -130,6 +135,9 @@ class TelemetryApplicationService : Disposable {
         else if (result.uploaded > 0 && collisionWarning.isEmpty()) lastError = ""
         pending = store.stats().first
     }
+    private fun beforeProductionStart(mapped: GenerationMapper.Mapped): Boolean =
+        productionStartedAt?.let { Instant.parse(mapped.payload.get("startedAt").asString).isBefore(it) } ?: false
+
     private fun safeError(error: Throwable): String = (error.javaClass.simpleName + ": " + (error.message ?: ""))
         .replace(Regex("(?i)(bearer|token|password)[=: ]+[^ ,;]+"), "$1=[redacted]").take(180)
 
